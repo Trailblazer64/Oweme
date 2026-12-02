@@ -34,6 +34,7 @@ function setAuthMsg(text, ok = false) {
 
 function setMode(newMode) {
   mode = newMode;
+  $("forgotRow").hidden = newMode !== "login";
   const login = mode === "login";
   $("authTitle").textContent = login ? "Log in" : "Create account";
   $("authBtn").textContent = login ? "Log in" : "Sign up";
@@ -67,8 +68,19 @@ $("authForm").addEventListener("submit", async (e) => {
 
 $("logout").addEventListener("click", () => db.auth.signOut());
 
+let recovering = false;
+
 async function showFor(session) {
-  $("logout").hidden = !session;
+  $("logout").hidden = !session || recovering;
+
+  if (recovering) {
+    $("auth").hidden = true;
+    $("app").hidden = true;
+    $("reset").hidden = false;
+    return;
+  }
+
+  $("reset").hidden = true;
   if (session) {
     $("auth").hidden = true;
     $("app").hidden = false;
@@ -81,11 +93,45 @@ async function showFor(session) {
 }
 
 db.auth.onAuthStateChange((event, session) => {
-  if (["INITIAL_SESSION", "SIGNED_IN", "SIGNED_OUT"].includes(event)) {
+  if (event === "PASSWORD_RECOVERY") recovering = true;
+  if (["INITIAL_SESSION", "SIGNED_IN", "SIGNED_OUT", "PASSWORD_RECOVERY"].includes(event)) {
     setTimeout(() => showFor(session), 0);
   }
 });
 
+/* ---------- Forgot and reset password ---------- */
+
+function setResetMsg(text, ok = false) {
+  const el = $("resetMsg");
+  el.textContent = text;
+  el.className = "auth-msg" + (ok ? " ok" : "");
+  el.hidden = !text;
+}
+
+$("forgotBtn").addEventListener("click", async () => {
+  const email = $("email").value.trim();
+  if (!email) return setAuthMsg("Type your email above first, then tap Forgot password.");
+  setAuthMsg("Please wait...", true);
+  const { error } = await db.auth.resetPasswordForEmail(email, {
+    redirectTo: location.origin + location.pathname,
+  });
+  if (error) return setAuthMsg(error.message);
+  setAuthMsg("If that email has an account, a reset link is on its way. Check your inbox and spam folder.", true);
+});
+
+$("resetForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const password = $("newPassword").value;
+  setResetMsg("Please wait...", true);
+  const { error } = await db.auth.updateUser({ password });
+  if (error) return setResetMsg(error.message);
+  recovering = false;
+  history.replaceState(null, "", location.pathname);
+  e.target.reset();
+  setResetMsg("");
+  const { data } = await db.auth.getSession();
+  showFor(data.session);
+});
 /* ---------- Records ---------- */
 
 async function loadRecords() {
