@@ -17,11 +17,15 @@ let filter = "open";
 let mode = "login";
 let demo = false;
 let recovering = false;
+let openPay = null;
 
 const DEMO_RECORDS = [
-  { id: "demo1", name: "Ade", phone: "08012345678", amount: 2000, type: "owedToMe", note: "rice", paid: false, created_at: new Date().toISOString() },
-  { id: "demo2", name: "Chika", phone: "", amount: 5000, type: "iOwe", note: "transport", paid: false, created_at: new Date(Date.now() - 86400000).toISOString() },
+  { id: "demo1", name: "Ade", phone: "08012345678", amount: 2000, type: "owedToMe", note: "rice", paid: false, payments: [], created_at: new Date().toISOString() },
+  { id: "demo2", name: "Chika", phone: "", amount: 5000, type: "iOwe", note: "transport", paid: false, payments: [], created_at: new Date(Date.now() - 86400000).toISOString() },
 ];
+
+const paidSum = (r) => (r.payments || []).reduce((s, p) => s + Number(p.amount), 0);
+const balanceOf = (r) => (r.paid ? 0 : Math.max(r.amount - paidSum(r), 0));
 
 function toWhatsAppNumber(phone) {
   const digits = phone.replace(/\D/g, "");
@@ -31,7 +35,8 @@ function toWhatsAppNumber(phone) {
 }
 
 function reminderText(r) {
-  return `Hey ${r.name}, hope you're good! Just a quick reminder about the ${naira(r.amount)}${r.note ? " for " + r.note : ""}. No pressure, whenever you can 🙏`;
+  const left = paidSum(r) > 0 ? "the remaining " : "the ";
+  return `Hey ${r.name}, hope you're good! Just a quick reminder about ${left}${naira(balanceOf(r))}${r.note ? " for " + r.note : ""}. No pressure, whenever you can 🙏`;
 }
 
 /* ---------- Login and sign up ---------- */
@@ -79,6 +84,7 @@ $("authForm").addEventListener("submit", async (e) => {
 
 $("logout").addEventListener("click", () => {
   if (demo) return exitDemo();
+  openPay = null;
   db.auth.signOut();
 });
 
@@ -154,6 +160,7 @@ function enterDemo() {
   demo = true;
   records = DEMO_RECORDS.map((r) => ({ ...r }));
   filter = "open";
+  openPay = null;
   document.querySelectorAll(".tabs button").forEach((b) =>
     b.classList.toggle("active", b.dataset.filter === "open")
   );
@@ -196,22 +203,61 @@ $("preview").addEventListener("click", (e) => {
   if (e.target === $("preview")) $("preview").hidden = true;
 });
 
-/* ---------- Records ---------- */
+/* ---------- Records and payments ---------- */
 
 async function loadRecords() {
   const { data, error } = await db
     .from("records")
-    .select("*")
+    .select("*, payments(id, amount, created_at)")
     .order("created_at", { ascending: true });
   if (error) return alert("Could not load records: " + error.message);
-  records = data.map((r) => ({ ...r, amount: Number(r.amount) }));
+  records = data.map((r) => ({
+    ...r,
+    amount: Number(r.amount),
+    payments: (r.payments || [])
+      .map((p) => ({ ...p, amount: Number(p.amount) }))
+      .sort((a, b) => new Date(a.created_at) - new Date(b.created_at)),
+  }));
+  render();
+}
+
+async function addPayment(r, amt) {
+  const { data, error } = await db
+    .from("payments")
+    .insert({ record_id: r.id, amount: amt })
+    .select("id, amount, created_at")
+    .single();
+  if (error) return alert("Could not save payment: " + error.message);
+  r.payments.push({ ...data, amount: Number(data.amount) });
+
+  if (paidSum(r) >= r.amount - 0.001 && !r.paid) {
+    const { error: e2 } = await db.from("records").update({ paid: true }).eq("id", r.id);
+    if (e2) alert(e2.message);
+    else r.paid = true;
+  }
+  openPay = null;
+  render();
+}
+
+async function undoPayment(r) {
+  const last = r.payments[r.payments.length - 1];
+  if (!last) return;
+  if (!confirm("Undo the last payment of " + naira(last.amount) + "?")) return;
+  const { error } = await db.from("payments").delete().eq("id", last.id);
+  if (error) return alert(error.message);
+  r.payments.pop();
+  if (r.paid) {
+    const { error: e2 } = await db.from("records").update({ paid: false }).eq("id", r.id);
+    if (e2) alert(e2.message);
+    else r.paid = false;
+  }
   render();
 }
 
 function render() {
   const open = records.filter((r) => !r.paid);
-  $("owedToMe").textContent = naira(open.filter((r) => r.type === "owedToMe").reduce((s, r) => s + r.amount, 0));
-  $("iOwe").textContent = naira(open.filter((r) => r.type === "iOwe").reduce((s, r) => s + r.amount, 0));
+  $("owedToMe").textContent = naira(open.filter((r) => r.type === "owedToMe").reduce((s, r) => s + balanceOf(r), 0));
+  $("iOwe").textContent = naira(open.filter((r) => r.type === "iOwe").reduce((s, r) => s + balanceOf(r), 0));
 
   const shown = records.filter((r) =>
     filter === "all" ? true : filter === "paid" ? r.paid : !r.paid
@@ -225,6 +271,7 @@ function render() {
   }
 
   shown.slice().reverse().forEach((r) => {
+    const paidSoFar = paidSum(r);
     const el = document.createElement("div");
     el.className = "item" + (r.paid ? " paid" : "");
 
@@ -238,10 +285,28 @@ function render() {
     sub.textContent = (r.type === "owedToMe" ? "Owes you" : "You owe") +
       (r.note ? " · " + r.note : "") + " · " + new Date(r.created_at).toLocaleDateString("en-NG");
     left.append(nameEl, sub);
+    if (paidSoFar > 0) {
+      const prog = document.createElement("div");
+      prog.className = "sub progress";
+      prog.textContent = `Paid ${naira(paidSoFar)} of ${naira(r.amount)}`;
+      left.append(prog);
+    }
     const amt = document.createElement("strong");
     amt.className = r.type === "owedToMe" ? "green" : "red";
-    amt.textContent = naira(r.amount);
+    amt.textContent = r.paid
+      ? naira(r.amount)
+      : naira(balanceOf(r)) + (paidSoFar > 0 ? " left" : "");
     top.append(left, amt);
+    el.append(top);
+
+    if ((r.payments || []).length) {
+      const hist = document.createElement("div");
+      hist.className = "sub payhist";
+      hist.textContent = "Payments: " + r.payments
+        .map((p) => `${naira(p.amount)} (${new Date(p.created_at).toLocaleDateString("en-NG")})`)
+        .join(", ");
+      el.append(hist);
+    }
 
     const actions = document.createElement("div");
     actions.className = "actions";
@@ -255,15 +320,28 @@ function render() {
         actions.append(prev);
       }
     } else {
-      const paidBtn = document.createElement("button");
-      paidBtn.textContent = r.paid ? "Mark unpaid" : "Mark paid";
-      paidBtn.onclick = async () => {
-        const { error } = await db.from("records").update({ paid: !r.paid }).eq("id", r.id);
-        if (error) return alert(error.message);
-        r.paid = !r.paid;
-        render();
-      };
-      actions.append(paidBtn);
+      if (!r.paid) {
+        const payBtn = document.createElement("button");
+        payBtn.textContent = "Add payment";
+        payBtn.onclick = () => {
+          openPay = openPay === r.id ? null : r.id;
+          render();
+        };
+        actions.append(payBtn);
+      }
+
+      if (!r.paid || paidSoFar < r.amount - 0.001) {
+        const paidBtn = document.createElement("button");
+        paidBtn.textContent = r.paid ? "Mark unpaid" : "Mark paid";
+        paidBtn.onclick = async () => {
+          const { error } = await db.from("records").update({ paid: !r.paid }).eq("id", r.id);
+          if (error) return alert(error.message);
+          r.paid = !r.paid;
+          openPay = null;
+          render();
+        };
+        actions.append(paidBtn);
+      }
 
       if (r.phone && r.type === "owedToMe" && !r.paid) {
         const remind = document.createElement("button");
@@ -272,6 +350,13 @@ function render() {
           window.open(`https://wa.me/${toWhatsAppNumber(r.phone)}?text=${encodeURIComponent(reminderText(r))}`, "_blank");
         };
         actions.append(remind);
+      }
+
+      if ((r.payments || []).length) {
+        const undo = document.createElement("button");
+        undo.textContent = "Undo last payment";
+        undo.onclick = () => undoPayment(r);
+        actions.append(undo);
       }
 
       const del = document.createElement("button");
@@ -286,8 +371,37 @@ function render() {
       actions.append(del);
     }
 
-    el.append(top);
     if (actions.children.length) el.append(actions);
+
+    if (!demo && openPay === r.id && !r.paid) {
+      const bal = balanceOf(r);
+      const row = document.createElement("div");
+      row.className = "payrow";
+      const input = document.createElement("input");
+      input.type = "number";
+      input.min = "1";
+      input.step = "any";
+      input.placeholder = "Amount paid (up to " + naira(bal) + ")";
+      const save = document.createElement("button");
+      save.className = "primary";
+      save.textContent = "Save payment";
+      save.onclick = () => {
+        const v = parseFloat(input.value);
+        if (!v || v <= 0) return alert("Enter the amount paid.");
+        if (v > bal + 0.001) return alert("That is more than the balance of " + naira(bal) + ".");
+        addPayment(r, v);
+      };
+      const cancel = document.createElement("button");
+      cancel.textContent = "Cancel";
+      cancel.onclick = () => {
+        openPay = null;
+        render();
+      };
+      row.append(input, save, cancel);
+      el.append(row);
+      setTimeout(() => input.focus(), 0);
+    }
+
     list.append(el);
   });
 }
@@ -312,7 +426,7 @@ $("form").addEventListener("submit", async (e) => {
     .single();
 
   if (error) return alert("Could not save: " + error.message);
-  records.push({ ...data, amount: Number(data.amount) });
+  records.push({ ...data, amount: Number(data.amount), payments: [] });
   form.reset();
   render();
 });
@@ -322,6 +436,7 @@ document.querySelectorAll(".tabs button").forEach((btn) => {
     document.querySelectorAll(".tabs button").forEach((b) => b.classList.remove("active"));
     btn.classList.add("active");
     filter = btn.dataset.filter;
+    openPay = null;
     render();
   });
 });
