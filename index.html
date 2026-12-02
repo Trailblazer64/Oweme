@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#1e3a8a" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" href="icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="icon.svg" />
+  <title>Owe Tracker</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="hero">
+    <div class="hero-inner">
+      <div class="brand">
+        <span class="logo">💸</span>
+        <div>
+          <h1>Owe Tracker</h1>
+          <p>Keep track of every naira you lend or borrow.</p>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="summary">
+      <div class="box">
+        <span class="icon in">↓</span>
+        <div>
+          <small>People owe me</small>
+          <strong class="green" id="owedToMe">₦0</strong>
+        </div>
+      </div>
+      <div class="box">
+        <span class="icon out">↑</span>
+        <div>
+          <small>I owe people</small>
+          <strong class="red" id="iOwe">₦0</strong>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Add new record</h2>
+      <form id="form">
+        <div class="grid">
+          <input id="name" placeholder="Person's name" required maxlength="40" />
+          <input id="phone" placeholder="Phone (optional, e.g. 08012345678)" inputmode="tel" />
+          <input id="amount" type="number" min="1" step="any" placeholder="Amount (₦)" required />
+          <select id="type">
+            <option value="owedToMe">They owe me</option>
+            <option value="iOwe">I owe them</option>
+          </select>
+          <input class="full" id="note" placeholder="Note (e.g. rice, school fees)" maxlength="80" />
+        </div>
+        <button class="primary" type="submit">Add record</button>
+      </form>
+    </section>
+
+    <div class="list-head">
+      <h2>Records</h2>
+      <div class="tabs">
+        <button data-filter="open" class="active">Unpaid</button>
+        <button data-filter="paid">Paid</button>
+        <button data-filter="all">All</button>
+      </div>
+    </div>
+
+    <div id="list"></div>
+
+    <footer>Your records are saved privately on this device.</footer>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
