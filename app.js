@@ -1,24 +1,101 @@
-const KEY = "owe-tracker-v1";
-let records = load();
-let filter = "open";
+const SUPABASE_URL = "https://jhppmtynhtldyuyafpns.supabase.co";
+const SUPABASE_KEY = "sb_publishable_Hrzu9n6oW3m6sOx9-Ngdsw_egOOsyWA";
 
 const $ = (id) => document.getElementById(id);
 const naira = (n) => "₦" + Number(n).toLocaleString("en-NG");
 
-function load() {
-  try { return JSON.parse(localStorage.getItem(KEY)) || []; }
-  catch { return []; }
+if (!window.supabase) {
+  document.body.innerHTML =
+    '<p style="padding:24px;font-family:sans-serif">Please connect to the internet and refresh.</p>';
+  throw new Error("Supabase library not loaded");
 }
 
-function save() {
-  try { localStorage.setItem(KEY, JSON.stringify(records)); } catch {}
-}
+const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+let records = [];
+let filter = "open";
+let mode = "login";
 
 function toWhatsAppNumber(phone) {
   const digits = phone.replace(/\D/g, "");
   if (digits.startsWith("234")) return digits;
   if (digits.startsWith("0")) return "234" + digits.slice(1);
   return digits;
+}
+
+/* ---------- Login and sign up ---------- */
+
+function setAuthMsg(text, ok = false) {
+  const el = $("authMsg");
+  el.textContent = text;
+  el.className = "auth-msg" + (ok ? " ok" : "");
+  el.hidden = !text;
+}
+
+function setMode(newMode) {
+  mode = newMode;
+  const login = mode === "login";
+  $("authTitle").textContent = login ? "Log in" : "Create account";
+  $("authBtn").textContent = login ? "Log in" : "Sign up";
+  $("switchText").textContent = login ? "No account yet?" : "Already have an account?";
+  $("switchBtn").textContent = login ? "Sign up" : "Log in";
+  $("password").autocomplete = login ? "current-password" : "new-password";
+  setAuthMsg("");
+}
+
+$("switchBtn").addEventListener("click", () => setMode(mode === "login" ? "signup" : "login"));
+
+$("authForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const email = $("email").value.trim();
+  const password = $("password").value;
+  setAuthMsg("Please wait...", true);
+
+  if (mode === "login") {
+    const { error } = await db.auth.signInWithPassword({ email, password });
+    if (error) return setAuthMsg(error.message);
+  } else {
+    const { data, error } = await db.auth.signUp({ email, password });
+    if (error) return setAuthMsg(error.message);
+    if (!data.session) {
+      return setAuthMsg("Account created. Check your email to confirm it, then log in.", true);
+    }
+  }
+  setAuthMsg("");
+  e.target.reset();
+});
+
+$("logout").addEventListener("click", () => db.auth.signOut());
+
+async function showFor(session) {
+  $("logout").hidden = !session;
+  if (session) {
+    $("auth").hidden = true;
+    $("app").hidden = false;
+    await loadRecords();
+  } else {
+    records = [];
+    $("app").hidden = true;
+    $("auth").hidden = false;
+  }
+}
+
+db.auth.onAuthStateChange((event, session) => {
+  if (["INITIAL_SESSION", "SIGNED_IN", "SIGNED_OUT"].includes(event)) {
+    setTimeout(() => showFor(session), 0);
+  }
+});
+
+/* ---------- Records ---------- */
+
+async function loadRecords() {
+  const { data, error } = await db
+    .from("records")
+    .select("*")
+    .order("created_at", { ascending: true });
+  if (error) return alert("Could not load records: " + error.message);
+  records = data.map((r) => ({ ...r, amount: Number(r.amount) }));
+  render();
 }
 
 function render() {
@@ -49,7 +126,7 @@ function render() {
     const sub = document.createElement("div");
     sub.className = "sub";
     sub.textContent = (r.type === "owedToMe" ? "Owes you" : "You owe") +
-      (r.note ? " · " + r.note : "") + " · " + new Date(r.date).toLocaleDateString("en-NG");
+      (r.note ? " · " + r.note : "") + " · " + new Date(r.created_at).toLocaleDateString("en-NG");
     left.append(nameEl, sub);
     const amt = document.createElement("strong");
     amt.className = r.type === "owedToMe" ? "green" : "red";
@@ -61,7 +138,12 @@ function render() {
 
     const paidBtn = document.createElement("button");
     paidBtn.textContent = r.paid ? "Mark unpaid" : "Mark paid";
-    paidBtn.onclick = () => { r.paid = !r.paid; save(); render(); };
+    paidBtn.onclick = async () => {
+      const { error } = await db.from("records").update({ paid: !r.paid }).eq("id", r.id);
+      if (error) return alert(error.message);
+      r.paid = !r.paid;
+      render();
+    };
     actions.append(paidBtn);
 
     if (r.phone && r.type === "owedToMe" && !r.paid) {
@@ -76,12 +158,12 @@ function render() {
 
     const del = document.createElement("button");
     del.textContent = "Delete";
-    del.onclick = () => {
-      if (confirm("Delete this record?")) {
-        records = records.filter((x) => x.id !== r.id);
-        save();
-        render();
-      }
+    del.onclick = async () => {
+      if (!confirm("Delete this record?")) return;
+      const { error } = await db.from("records").delete().eq("id", r.id);
+      if (error) return alert(error.message);
+      records = records.filter((x) => x.id !== r.id);
+      render();
     };
     actions.append(del);
 
@@ -90,22 +172,27 @@ function render() {
   });
 }
 
-$("form").addEventListener("submit", (e) => {
+$("form").addEventListener("submit", async (e) => {
   e.preventDefault();
+  const form = e.target;
   const amount = parseFloat($("amount").value);
   if (!amount || amount <= 0) return;
-  records.push({
-    id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-    name: $("name").value.trim(),
-    phone: $("phone").value.trim(),
-    amount,
-    type: $("type").value,
-    note: $("note").value.trim(),
-    paid: false,
-    date: new Date().toISOString(),
-  });
-  save();
-  e.target.reset();
+
+  const { data, error } = await db
+    .from("records")
+    .insert({
+      name: $("name").value.trim(),
+      phone: $("phone").value.trim(),
+      amount,
+      type: $("type").value,
+      note: $("note").value.trim(),
+    })
+    .select()
+    .single();
+
+  if (error) return alert("Could not save: " + error.message);
+  records.push({ ...data, amount: Number(data.amount) });
+  form.reset();
   render();
 });
 
@@ -118,7 +205,6 @@ document.querySelectorAll(".tabs button").forEach((btn) => {
   });
 });
 
-render();
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
     navigator.serviceWorker.register("sw.js").catch(() => {});
