@@ -15,12 +15,23 @@ const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 let records = [];
 let filter = "open";
 let mode = "login";
+let demo = false;
+let recovering = false;
+
+const DEMO_RECORDS = [
+  { id: "demo1", name: "Ade", phone: "08012345678", amount: 2000, type: "owedToMe", note: "rice", paid: false, created_at: new Date().toISOString() },
+  { id: "demo2", name: "Chika", phone: "", amount: 5000, type: "iOwe", note: "transport", paid: false, created_at: new Date(Date.now() - 86400000).toISOString() },
+];
 
 function toWhatsAppNumber(phone) {
   const digits = phone.replace(/\D/g, "");
   if (digits.startsWith("234")) return digits;
   if (digits.startsWith("0")) return "234" + digits.slice(1);
   return digits;
+}
+
+function reminderText(r) {
+  return `Hey ${r.name}, hope you're good! Just a quick reminder about the ${naira(r.amount)}${r.note ? " for " + r.note : ""}. No pressure, whenever you can 🙏`;
 }
 
 /* ---------- Login and sign up ---------- */
@@ -34,13 +45,13 @@ function setAuthMsg(text, ok = false) {
 
 function setMode(newMode) {
   mode = newMode;
-  $("forgotRow").hidden = newMode !== "login";
   const login = mode === "login";
   $("authTitle").textContent = login ? "Log in" : "Create account";
   $("authBtn").textContent = login ? "Log in" : "Sign up";
   $("switchText").textContent = login ? "No account yet?" : "Already have an account?";
   $("switchBtn").textContent = login ? "Sign up" : "Log in";
   $("password").autocomplete = login ? "current-password" : "new-password";
+  $("forgotRow").hidden = newMode !== "login";
   setAuthMsg("");
 }
 
@@ -66,11 +77,15 @@ $("authForm").addEventListener("submit", async (e) => {
   e.target.reset();
 });
 
-$("logout").addEventListener("click", () => db.auth.signOut());
-
-let recovering = false;
+$("logout").addEventListener("click", () => {
+  if (demo) return exitDemo();
+  db.auth.signOut();
+});
 
 async function showFor(session) {
+  if (demo && !session) return;
+  if (session) leaveDemo();
+
   $("logout").hidden = !session || recovering;
 
   if (recovering) {
@@ -132,6 +147,55 @@ $("resetForm").addEventListener("submit", async (e) => {
   const { data } = await db.auth.getSession();
   showFor(data.session);
 });
+
+/* ---------- Demo mode ---------- */
+
+function enterDemo() {
+  demo = true;
+  records = DEMO_RECORDS.map((r) => ({ ...r }));
+  filter = "open";
+  document.querySelectorAll(".tabs button").forEach((b) =>
+    b.classList.toggle("active", b.dataset.filter === "open")
+  );
+  $("auth").hidden = true;
+  $("reset").hidden = true;
+  $("app").hidden = false;
+  $("addCard").hidden = true;
+  $("demoBanner").hidden = false;
+  $("logout").textContent = "Exit demo";
+  $("logout").hidden = false;
+  render();
+}
+
+function leaveDemo() {
+  demo = false;
+  $("demoBanner").hidden = true;
+  $("addCard").hidden = false;
+  $("preview").hidden = true;
+  $("logout").textContent = "Log out";
+}
+
+async function exitDemo(goSignup = false) {
+  leaveDemo();
+  records = [];
+  setMode(goSignup ? "signup" : "login");
+  const { data } = await db.auth.getSession();
+  showFor(data.session);
+}
+
+function openPreview(r) {
+  $("bubble").textContent = reminderText(r);
+  $("preview").hidden = false;
+}
+
+$("demoBtn").addEventListener("click", enterDemo);
+$("demoSignup").addEventListener("click", () => exitDemo(true));
+$("previewSignup").addEventListener("click", () => exitDemo(true));
+$("previewClose").addEventListener("click", () => ($("preview").hidden = true));
+$("preview").addEventListener("click", (e) => {
+  if (e.target === $("preview")) $("preview").hidden = true;
+});
+
 /* ---------- Records ---------- */
 
 async function loadRecords() {
@@ -182,44 +246,55 @@ function render() {
     const actions = document.createElement("div");
     actions.className = "actions";
 
-    const paidBtn = document.createElement("button");
-    paidBtn.textContent = r.paid ? "Mark unpaid" : "Mark paid";
-    paidBtn.onclick = async () => {
-      const { error } = await db.from("records").update({ paid: !r.paid }).eq("id", r.id);
-      if (error) return alert(error.message);
-      r.paid = !r.paid;
-      render();
-    };
-    actions.append(paidBtn);
-
-    if (r.phone && r.type === "owedToMe" && !r.paid) {
-      const remind = document.createElement("button");
-      remind.textContent = "Remind on WhatsApp";
-      remind.onclick = () => {
-        const msg = `Hello ${r.name}, a friendly reminder about the ${naira(r.amount)}${r.note ? " for " + r.note : ""}. Thank you!`;
-        window.open(`https://wa.me/${toWhatsAppNumber(r.phone)}?text=${encodeURIComponent(msg)}`, "_blank");
+    if (demo) {
+      if (r.type === "owedToMe") {
+        const prev = document.createElement("button");
+        prev.className = "demo-btn";
+        prev.textContent = "See the WhatsApp reminder";
+        prev.onclick = () => openPreview(r);
+        actions.append(prev);
+      }
+    } else {
+      const paidBtn = document.createElement("button");
+      paidBtn.textContent = r.paid ? "Mark unpaid" : "Mark paid";
+      paidBtn.onclick = async () => {
+        const { error } = await db.from("records").update({ paid: !r.paid }).eq("id", r.id);
+        if (error) return alert(error.message);
+        r.paid = !r.paid;
+        render();
       };
-      actions.append(remind);
+      actions.append(paidBtn);
+
+      if (r.phone && r.type === "owedToMe" && !r.paid) {
+        const remind = document.createElement("button");
+        remind.textContent = "Remind on WhatsApp";
+        remind.onclick = () => {
+          window.open(`https://wa.me/${toWhatsAppNumber(r.phone)}?text=${encodeURIComponent(reminderText(r))}`, "_blank");
+        };
+        actions.append(remind);
+      }
+
+      const del = document.createElement("button");
+      del.textContent = "Delete";
+      del.onclick = async () => {
+        if (!confirm("Delete this record?")) return;
+        const { error } = await db.from("records").delete().eq("id", r.id);
+        if (error) return alert(error.message);
+        records = records.filter((x) => x.id !== r.id);
+        render();
+      };
+      actions.append(del);
     }
 
-    const del = document.createElement("button");
-    del.textContent = "Delete";
-    del.onclick = async () => {
-      if (!confirm("Delete this record?")) return;
-      const { error } = await db.from("records").delete().eq("id", r.id);
-      if (error) return alert(error.message);
-      records = records.filter((x) => x.id !== r.id);
-      render();
-    };
-    actions.append(del);
-
-    el.append(top, actions);
+    el.append(top);
+    if (actions.children.length) el.append(actions);
     list.append(el);
   });
 }
 
 $("form").addEventListener("submit", async (e) => {
   e.preventDefault();
+  if (demo) return;
   const form = e.target;
   const amount = parseFloat($("amount").value);
   if (!amount || amount <= 0) return;

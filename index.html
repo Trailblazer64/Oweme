@@ -1,160 +1,130 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#1e3a8a" />
-    <link rel="manifest" href="manifest.json" />
-    <link rel="icon" href="icon.svg" type="image/svg+xml" />
-    <link rel="apple-touch-icon" href="icon.svg" />
-    <title>Owe Tracker</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
-      rel="stylesheet"
-    />
-    <link rel="stylesheet" href="style.css" />
-  </head>
-  <body>
-    <header class="hero">
-      <div class="hero-inner">
-        <div class="brand">
-          <span class="logo">💸</span>
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#1e3a8a" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" href="icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="icon.svg" />
+  <title>Oweme</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="hero">
+    <div class="hero-inner">
+      <div class="brand">
+        <span class="logo">💸</span>
+        <div>
+          <h1>Oweme</h1>
+          <p>Keep track of every naira you lend or borrow.</p>
+        </div>
+      </div>
+      <button id="logout" class="logout" hidden>Log out</button>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section id="auth" class="card" hidden>
+      <h2 id="authTitle">Log in</h2>
+      <form id="authForm">
+        <div class="grid one">
+          <input id="email" type="email" placeholder="Email" required autocomplete="email" />
+          <input id="password" type="password" placeholder="Password (at least 6 characters)" required minlength="6" autocomplete="current-password" />
+        </div>
+        <p id="authMsg" class="auth-msg" hidden></p>
+        <button class="primary" type="submit" id="authBtn">Log in</button>
+      </form>
+      <button type="button" id="demoBtn" class="secondary">👀 Try a demo first (no account needed)</button>
+      <p class="switch" id="forgotRow">
+        <button type="button" id="forgotBtn" class="link">Forgot password?</button>
+      </p>
+      <p class="switch">
+        <span id="switchText">No account yet?</span>
+        <button type="button" id="switchBtn" class="link">Sign up</button>
+      </p>
+    </section>
+
+    <section id="reset" class="card" hidden>
+      <h2>Set a new password</h2>
+      <form id="resetForm">
+        <div class="grid one">
+          <input id="newPassword" type="password" placeholder="New password (at least 6 characters)" required minlength="6" autocomplete="new-password" />
+        </div>
+        <p id="resetMsg" class="auth-msg" hidden></p>
+        <button class="primary" type="submit">Save new password</button>
+      </form>
+    </section>
+
+    <div id="app" hidden>
+      <div id="demoBanner" class="demo-banner" hidden>
+        <span><strong>Demo mode.</strong> Sample records only, nothing is saved.</span>
+        <button type="button" id="demoSignup" class="link">Create free account</button>
+      </div>
+
+      <section class="summary">
+        <div class="box">
+          <span class="icon in">↓</span>
           <div>
-            <h1>Owe Tracker</h1>
-            <p>Keep track of every naira you lend or borrow.</p>
+            <small>People owe me</small>
+            <strong class="green" id="owedToMe">₦0</strong>
           </div>
         </div>
-        <button id="logout" class="logout" hidden>Log out</button>
-      </div>
-    </header>
-
-    <main class="wrap">
-      <section id="auth" class="card" hidden>
-        <h2 id="authTitle">Log in</h2>
-        <form id="authForm">
-          <div class="grid one">
-            <input
-              id="email"
-              type="email"
-              placeholder="Email"
-              required
-              autocomplete="email"
-            />
-            <input
-              id="password"
-              type="password"
-              placeholder="Password (at least 6 characters)"
-              required
-              minlength="6"
-              autocomplete="current-password"
-            />
+        <div class="box">
+          <span class="icon out">↑</span>
+          <div>
+            <small>I owe people</small>
+            <strong class="red" id="iOwe">₦0</strong>
           </div>
-          <p id="authMsg" class="auth-msg" hidden></p>
-          <button class="primary" type="submit" id="authBtn">Log in</button>
-        </form>
-        <p class="switch" id="forgotRow">
-          <button type="button" id="forgotBtn" class="link">
-            Forgot password?
-          </button>
-        </p>
-        <p class="switch">
-          <span id="switchText">No account yet?</span>
-          <button type="button" id="switchBtn" class="link">Sign up</button>
-        </p>
+        </div>
       </section>
 
-      <section id="reset" class="card" hidden>
-        <h2>Set a new password</h2>
-        <form id="resetForm">
-          <div class="grid one">
-            <input
-              id="newPassword"
-              type="password"
-              placeholder="New password (at least 6 characters)"
-              required
-              minlength="6"
-              autocomplete="new-password"
-            />
+      <section class="card" id="addCard">
+        <h2>Add new record</h2>
+        <form id="form">
+          <div class="grid">
+            <input id="name" placeholder="Person's name" required maxlength="40" />
+            <input id="phone" placeholder="Phone (optional, e.g. 08012345678)" inputmode="tel" />
+            <input id="amount" type="number" min="1" step="any" placeholder="Amount (₦)" required />
+            <select id="type">
+              <option value="owedToMe">They owe me</option>
+              <option value="iOwe">I owe them</option>
+            </select>
+            <input class="full" id="note" placeholder="Note (e.g. rice, school fees)" maxlength="80" />
           </div>
-          <p id="resetMsg" class="auth-msg" hidden></p>
-          <button class="primary" type="submit">Save new password</button>
+          <button class="primary" type="submit">Add record</button>
         </form>
       </section>
 
-      <div id="app" hidden>
-        <section class="summary">
-          <div class="box">
-            <span class="icon in">↓</span>
-            <div>
-              <small>People owe me</small>
-              <strong class="green" id="owedToMe">₦0</strong>
-            </div>
-          </div>
-          <div class="box">
-            <span class="icon out">↑</span>
-            <div>
-              <small>I owe people</small>
-              <strong class="red" id="iOwe">₦0</strong>
-            </div>
-          </div>
-        </section>
-
-        <section class="card">
-          <h2>Add new record</h2>
-          <form id="form">
-            <div class="grid">
-              <input
-                id="name"
-                placeholder="Person's name"
-                required
-                maxlength="40"
-              />
-              <input
-                id="phone"
-                placeholder="Phone (optional, e.g. 08012345678)"
-                inputmode="tel"
-              />
-              <input
-                id="amount"
-                type="number"
-                min="1"
-                step="any"
-                placeholder="Amount (₦)"
-                required
-              />
-              <select id="type">
-                <option value="owedToMe">They owe me</option>
-                <option value="iOwe">I owe them</option>
-              </select>
-              <input
-                class="full"
-                id="note"
-                placeholder="Note (e.g. rice, school fees)"
-                maxlength="80"
-              />
-            </div>
-            <button class="primary" type="submit">Add record</button>
-          </form>
-        </section>
-
-        <div class="list-head">
-          <h2>Records</h2>
-          <div class="tabs">
-            <button data-filter="open" class="active">Unpaid</button>
-            <button data-filter="paid">Paid</button>
-            <button data-filter="all">All</button>
-          </div>
+      <div class="list-head">
+        <h2>Records</h2>
+        <div class="tabs">
+          <button data-filter="open" class="active">Unpaid</button>
+          <button data-filter="paid">Paid</button>
+          <button data-filter="all">All</button>
         </div>
-
-        <div id="list"></div>
       </div>
 
-      <footer>Your records are saved securely to your account.</footer>
-    </main>
+      <div id="list"></div>
+    </div>
 
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-    <script src="app.js"></script>
-  </body>
+    <footer>Your records are saved securely to your account.</footer>
+  </main>
+
+  <div id="preview" class="modal" hidden>
+    <div class="modal-box">
+      <h3>WhatsApp reminder preview</h3>
+      <p>This is the message that opens in your WhatsApp, already typed. You can edit it, then tap send.</p>
+      <div class="bubble" id="bubble"></div>
+      <button type="button" class="primary" id="previewSignup">Create free account</button>
+      <button type="button" class="link" id="previewClose">Close</button>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+  <script src="app.js"></script>
+</body>
 </html>
