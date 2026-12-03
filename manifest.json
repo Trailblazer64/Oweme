@@ -1,6 +1,6 @@
 {
-  "name": "Owe Tracker",
-  "short_name": "Owe Tracker",
+  "name": "Oweme",
+  "short_name": "Oweme",
   "description": "Keep track of every naira you lend or borrow.",
   "start_url": "./index.html",
   "scope": "./",

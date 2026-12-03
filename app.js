@@ -20,8 +20,8 @@ let recovering = false;
 let openPay = null;
 
 const DEMO_RECORDS = [
-  { id: "demo1", name: "Ade", phone: "08012345678", amount: 2000, type: "owedToMe", note: "rice", paid: false, payments: [], created_at: new Date().toISOString() },
-  { id: "demo2", name: "Chika", phone: "", amount: 5000, type: "iOwe", note: "transport", paid: false, payments: [], created_at: new Date(Date.now() - 86400000).toISOString() },
+  { id: "demo1", name: "Ade", phone: "08012345678", amount: 2000, type: "owedToMe", note: "rice", paid: false, payments: [], reminder_count: 0, created_at: new Date().toISOString() },
+  { id: "demo2", name: "Chika", phone: "", amount: 5000, type: "iOwe", note: "transport", paid: false, payments: [], reminder_count: 0, created_at: new Date(Date.now() - 86400000).toISOString() },
 ];
 
 const paidSum = (r) => (r.payments || []).reduce((s, p) => s + Number(p.amount), 0);
@@ -35,8 +35,19 @@ function toWhatsAppNumber(phone) {
 }
 
 function reminderText(r) {
-  const left = paidSum(r) > 0 ? "the remaining " : "the ";
-  return `Hey ${r.name}, hope you're good! Just a quick reminder about ${left}${naira(balanceOf(r))}${r.note ? " for " + r.note : ""}. No pressure, whenever you can 🙏`;
+  const n = r.reminder_count || 0;
+  const what =
+    (paidSum(r) > 0 ? "the remaining " : "the ") +
+    naira(balanceOf(r)) +
+    (r.note ? " for " + r.note : "");
+
+  if (n === 0) {
+    return `Hey ${r.name}, hope you're good! Just a quick reminder about ${what}. No pressure, whenever you can 🙏`;
+  }
+  if (n === 1) {
+    return `Hi ${r.name}, following up on ${what}. Please let me know when you can send it. Thank you.`;
+  }
+  return `Hello ${r.name}, I have reminded you a few times about ${what}. Please send it today, or tell me the exact date you will pay. Thank you.`;
 }
 
 /* ---------- Login and sign up ---------- */
@@ -214,6 +225,7 @@ async function loadRecords() {
   records = data.map((r) => ({
     ...r,
     amount: Number(r.amount),
+    reminder_count: Number(r.reminder_count || 0),
     payments: (r.payments || [])
       .map((p) => ({ ...p, amount: Number(p.amount) }))
       .sort((a, b) => new Date(a.created_at) - new Date(b.created_at)),
@@ -254,6 +266,22 @@ async function undoPayment(r) {
   render();
 }
 
+function sendReminder(r) {
+  const text = reminderText(r);
+  window.open(`https://wa.me/${toWhatsAppNumber(r.phone)}?text=${encodeURIComponent(text)}`, "_blank");
+
+  const next = (r.reminder_count || 0) + 1;
+  db.from("records")
+    .update({ reminder_count: next })
+    .eq("id", r.id)
+    .then(({ error }) => {
+      if (!error) {
+        r.reminder_count = next;
+        render();
+      }
+    });
+}
+
 function render() {
   const open = records.filter((r) => !r.paid);
   $("owedToMe").textContent = naira(open.filter((r) => r.type === "owedToMe").reduce((s, r) => s + balanceOf(r), 0));
@@ -290,6 +318,12 @@ function render() {
       prog.className = "sub progress";
       prog.textContent = `Paid ${naira(paidSoFar)} of ${naira(r.amount)}`;
       left.append(prog);
+    }
+    if (!demo && !r.paid && r.type === "owedToMe" && (r.reminder_count || 0) > 0) {
+      const rem = document.createElement("div");
+      rem.className = "sub";
+      rem.textContent = `Reminded ${r.reminder_count} ${r.reminder_count === 1 ? "time" : "times"}`;
+      left.append(rem);
     }
     const amt = document.createElement("strong");
     amt.className = r.type === "owedToMe" ? "green" : "red";
@@ -345,10 +379,8 @@ function render() {
 
       if (r.phone && r.type === "owedToMe" && !r.paid) {
         const remind = document.createElement("button");
-        remind.textContent = "Remind on WhatsApp";
-        remind.onclick = () => {
-          window.open(`https://wa.me/${toWhatsAppNumber(r.phone)}?text=${encodeURIComponent(reminderText(r))}`, "_blank");
-        };
+        remind.textContent = (r.reminder_count || 0) > 0 ? "Remind again" : "Remind on WhatsApp";
+        remind.onclick = () => sendReminder(r);
         actions.append(remind);
       }
 
@@ -426,7 +458,7 @@ $("form").addEventListener("submit", async (e) => {
     .single();
 
   if (error) return alert("Could not save: " + error.message);
-  records.push({ ...data, amount: Number(data.amount), payments: [] });
+  records.push({ ...data, amount: Number(data.amount), reminder_count: 0, payments: [] });
   form.reset();
   render();
 });
